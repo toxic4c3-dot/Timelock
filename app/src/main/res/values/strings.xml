@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">TimeLock</string>
+    <string name="acc_desc">TimeLock watches which app is open so it can count your daily time on the apps you chose, lock them when the time is up, and stop them (and TimeLock) from being uninstalled on days you keep it ON. Nothing is recorded or sent anywhere.</string>
+    <string name="admin_desc">Prevents TimeLock from being uninstalled on days it is ON.</string>
+</resources>
