@@ -52,6 +52,9 @@ rr2 = input.float(2.0, "TP2  R:R", minval = 0.1, step = 0.5, group = G2)
 rr3 = input.float(3.0, "TP3  R:R", minval = 0.1, step = 0.5, group = G2)
 rr4 = input.float(4.0, "TP4  R:R", minval = 0.1, step = 0.5, group = G2)
 rr5 = input.float(5.0, "TP5  R:R", minval = 0.1, step = 0.5, group = G2)
+usePartial = input.bool(true, "TP1 pe kuch profit book karo (partial close)", group = G2,
+     tooltip = "TP1 hit hote hi position ka itna % close. Isse TP1 ke baad breakeven wali trades bhi profit me band hoti hain.")
+partialPct = input.float(50, "Partial close %", minval = 1, maxval = 99, step = 5, group = G2)
 trailMode = input.string("Trail", "TP hit hone ke baad SL", options = ["None", "Breakeven", "Trail"], group = G2,
      tooltip = "Breakeven: TP1 ke baad SL entry pe.\nTrail: TP1 ke baad SL entry pe, TP2 ke baad TP1 pe, TP3 ke baad TP2 pe...")
 
@@ -106,7 +109,9 @@ method extendTo(Trade this, int x) =>
 
 method finish(Trade this, Stats st, float exitPrice, string reason) =>
     this.extendTo(bar_index)
-    float r = (exitPrice - this.entry) * this.dir / this.risk
+    float rest = (exitPrice - this.entry) * this.dir / this.risk
+    float pf   = partialPct / 100.0
+    float r    = usePartial and this.hits >= 1 ? pf * rrs.get(0) + (1 - pf) * rest : rest
     st.total += 1
     if r > 0.001
         st.wins += 1

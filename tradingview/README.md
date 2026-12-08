@@ -31,6 +31,10 @@ Signal **candle close hone par** aata hai, isliye repaint nahi karta.
 | Momentum confirm | BUY tabhi jab candle pichhli candle ke high ke upar close ho (SELL me low ke neeche) |
 | SL ke baad ruko | SL hit hone ke baad 5 candles koi signal nahi (choppy market se bachav) |
 
+**Partial close (TP1 pe profit book):** TP1 hit hote hi 50% position band (setting se % badlo).
+Pehle jo trades TP1 ke baad breakeven pe band hoti thi (table me "BE"), wo ab chhote profit me band hoti hain –
+isse win rate seedha badhta hai. Ye tabhi sach hoga jab aap real trade me bhi TP1 pe utna lot close karo.
+
 **Mode** setting:
 * **High Accuracy** (default) – saare filters ON. Kam signals, behtar quality
 * **Balanced** – HTF trend + session + ADX
