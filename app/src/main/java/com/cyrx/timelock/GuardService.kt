@@ -58,6 +58,7 @@ class GuardService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         prefs = Prefs(this)
+        Notifier.ensureChannel(this)
         lastTick = SystemClock.elapsedRealtime()
         homePkg = try {
             packageManager.resolveActivity(
@@ -108,7 +109,20 @@ class GuardService : AccessibilityService() {
             "" -> { kick(decide = true); return }
         }
         prefs.addUsed(dt)
+        checkAlerts()
         if (prefs.usedMs >= prefs.limitMs) kick(decide = false, reason = BlockActivity.REASON_TIME)
+    }
+
+    /** Warns at 5 and 1 minute left, and once when the time is up. Each alert fires once per day. */
+    private fun checkAlerts() {
+        val left = prefs.limitMs - prefs.usedMs
+        val sent = prefs.notified
+        when {
+            left <= 0L -> if (sent < 3) { prefs.notified = 3; Notifier.timeUp(this) }
+            left <= 60_000L -> if (sent < 2) { prefs.notified = 2; Notifier.timeLeft(this, 1) }
+            left <= 5 * 60_000L && prefs.limitMs > 5 * 60_000L ->
+                if (sent < 1) { prefs.notified = 1; Notifier.timeLeft(this, 5) }
+        }
     }
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
@@ -196,6 +210,7 @@ class GuardService : AccessibilityService() {
         if (now - lastPrompt < 1500) return
         lastPrompt = now
         promptedDay = prefs.today()
+        Notifier.askDecision(this)
         startActivity(Intent(this, DecisionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 

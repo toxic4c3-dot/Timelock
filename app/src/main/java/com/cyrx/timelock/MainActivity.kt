@@ -1,5 +1,6 @@
 package com.cyrx.timelock
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
@@ -7,7 +8,9 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -35,6 +38,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         p = Prefs(this)
+        Notifier.ensureChannel(this)
+        if (!Notifier.allowed(this) && !p.askedNotif) askNotifications()
     }
 
     override fun onResume() {
@@ -112,6 +117,10 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         })
+        if (Notifier.allowed(this)) {
+            perms.addView(text("✅ 4. Notifications are on", 15f))
+            perms.addView(button("Send a test notification", Ui.CARD) { Notifier.test(this) })
+        } else perms.addView(button("4. Turn on notifications") { askNotifications() })
         perms.addView(text(
             "Xiaomi / Redmi / Vivo / Oppo / Infinix / Tecno: also turn on \"Autostart\" for TimeLock and set Battery to \"No restrictions\".",
             13f, Ui.MUTED
@@ -242,6 +251,31 @@ class MainActivity : Activity() {
             if (p.decision == "") startActivity(Intent(this, DecisionActivity::class.java))
         } else toast("Saved")
         render()
+    }
+
+    private fun askNotifications() {
+        Notifier.ensureChannel(this)
+        val granted = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (!granted && !p.askedNotif) {
+            p.askedNotif = true
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 41)
+            return
+        }
+        // Already denied once (or blocked in settings): Android won't ask again, so open the app's notification settings.
+        try {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 41) {
+            if (Notifier.allowed(this)) Notifier.test(this)
+            render()
+        }
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()

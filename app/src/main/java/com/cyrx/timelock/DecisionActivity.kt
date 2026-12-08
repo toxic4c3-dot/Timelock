@@ -50,14 +50,14 @@ class DecisionActivity : Activity() {
         col.addView(info)
 
         col.addView(button("Keep ON") {
-            p.decide(true)
+            p.decide(true); Notifier.cancelDecision(this)
             Toast.makeText(this, "TimeLock is ON for today", Toast.LENGTH_SHORT).show()
             finish()
         })
 
         if (weekend) {
             col.addView(button("Unlock everything today", Ui.CARD) {
-                p.decide(false)
+                p.decide(false); Notifier.cancelDecision(this)
                 Toast.makeText(this, "Free day. Enjoy your weekend.", Toast.LENGTH_SHORT).show()
                 finish()
             })
@@ -72,7 +72,7 @@ class DecisionActivity : Activity() {
             }
             box.addView(input)
             val confirm = button("Turn OFF for today", Ui.DANGER) {
-                p.decide(false)
+                p.decide(false); Notifier.cancelDecision(this)
                 Toast.makeText(this, "TimeLock is OFF for today", Toast.LENGTH_SHORT).show()
                 finish()
             }.apply { isEnabled = false; alpha = 0.4f }

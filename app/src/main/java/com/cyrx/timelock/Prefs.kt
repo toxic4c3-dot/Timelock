@@ -28,6 +28,10 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("limitMin", 30)
         set(v) { sp.edit().putInt("limitMin", v).apply() }
 
+    var askedNotif: Boolean
+        get() = sp.getBoolean("askedNotif", false)
+        set(v) { sp.edit().putBoolean("askedNotif", v).apply() }
+
     var setupDone: Boolean
         get() = sp.getBoolean("setupDone", false)
         set(v) { sp.edit().putBoolean("setupDone", v).apply() }
@@ -45,7 +49,7 @@ class Prefs(ctx: Context) {
     fun ensureDay() {
         val t = today()
         if (sp.getString("day", "") != t) {
-            sp.edit().putString("day", t).putString("decision", "").putLong("usedMs", 0L).commit()
+            sp.edit().putString("day", t).putString("decision", "").putLong("usedMs", 0L).putInt("notified", 0).commit()
         }
     }
 
@@ -64,6 +68,11 @@ class Prefs(ctx: Context) {
         ensureDay()
         sp.edit().putLong("usedMs", sp.getLong("usedMs", 0L) + ms).apply()
     }
+
+    /** Which time alerts were already sent today: 0 none, 1 = 5-min, 2 = 1-min, 3 = time's up. */
+    var notified: Int
+        get() { ensureDay(); return sp.getInt("notified", 0) }
+        set(v) { sp.edit().putInt("notified", v).apply() }
 
     /** True when rules are being enforced right now (undecided counts as ON). */
     fun enforcing(): Boolean = setupDone && decision != "OFF"
