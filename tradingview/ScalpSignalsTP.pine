@@ -1,0 +1,234 @@
+// Scalp Signals TP1-TP5 — 1 minute scalping indicator
+// Har signal pe: Entry, Stop Loss, TP1..TP5 (1:1 .. 1:5), red (loss) / green (profit) zone,
+// TP/SL hit markers aur poori history ka win-rate table.
+//@version=6
+indicator("Scalp Signals TP1-TP5", shorttitle = "ScalpTP", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+// ═══════════════════════ INPUTS ═══════════════════════
+G1 = "Signals"
+fastLen  = input.int(9,  "Fast EMA",  minval = 1, group = G1)
+slowLen  = input.int(21, "Slow EMA",  minval = 1, group = G1)
+trendLen = input.int(50, "Trend EMA", minval = 1, group = G1)
+useTrend = input.bool(true, "Sirf trend ki direction me signal", group = G1)
+usePB    = input.bool(true, "Pullback signals bhi do (zyada signals)", group = G1)
+useRsi   = input.bool(true, "RSI filter", group = G1)
+rsiLen   = input.int(14, "RSI length", minval = 1, group = G1)
+useVol   = input.bool(true, "Dead market skip karo (low ATR)", group = G1)
+allowRev = input.bool(true, "Ulta signal aaye to trade reverse karo", group = G1)
+
+G2 = "Stop Loss / Targets"
+slMode    = input.string("Swing", "SL type", options = ["Swing", "ATR"], group = G2, tooltip = "Swing: pichhle kuch candles ka low/high. ATR: volatility ke hisab se.")
+swingLen  = input.int(5, "Swing lookback (candles)", minval = 2, group = G2)
+atrLen    = input.int(14, "ATR length", minval = 1, group = G2)
+atrMult   = input.float(1.2, "ATR multiplier (ATR SL)", minval = 0.1, step = 0.1, group = G2)
+rr1 = input.float(1.0, "TP1  R:R", minval = 0.1, step = 0.5, group = G2)
+rr2 = input.float(2.0, "TP2  R:R", minval = 0.1, step = 0.5, group = G2)
+rr3 = input.float(3.0, "TP3  R:R", minval = 0.1, step = 0.5, group = G2)
+rr4 = input.float(4.0, "TP4  R:R", minval = 0.1, step = 0.5, group = G2)
+rr5 = input.float(5.0, "TP5  R:R", minval = 0.1, step = 0.5, group = G2)
+trailMode = input.string("Trail", "TP hit hone ke baad SL", options = ["None", "Breakeven", "Trail"], group = G2,
+     tooltip = "Breakeven: TP1 ke baad SL entry pe.\nTrail: TP1 ke baad SL entry pe, TP2 ke baad TP1 pe, TP3 ke baad TP2 pe...")
+
+G3 = "Display"
+showEma    = input.bool(true, "EMA lines dikhao", group = G3)
+showTable  = input.bool(true, "Stats table dikhao", group = G3)
+lblOffset  = input.int(3, "Price labels ka gap (candles)", minval = 0, group = G3)
+cBuy       = input.color(#089981, "Buy / Profit color", group = G3)
+cSell      = input.color(#F23645, "Sell / Loss color", group = G3)
+cProfitBox = input.color(color.new(#089981, 82), "Profit zone (green box)", group = G3)
+cLossBox   = input.color(color.new(#F23645, 82), "Loss zone (red box)", group = G3)
+
+rrs = array.from(rr1, rr2, rr3, rr4, rr5)
+
+// ═══════════════════════ TYPES ═══════════════════════
+type Trade
+    int          dir
+    float        entry
+    float        sl
+    float        risk
+    array<float> tps
+    int          hits = 0
+    int          startBar
+    bool         active = true
+    box          lossBox
+    box          profitBox
+    line         entryLn
+    line         slLn
+    array<line>  tpLns
+    array<label> tags      // 0 = Entry, 1 = SL, 2..6 = TP1..TP5 (right side price labels)
+
+type Stats
+    int        total  = 0
+    int        wins   = 0
+    int        losses = 0
+    int        be     = 0
+    float      totalR = 0.0
+    array<int> tpCount
+
+fmt(float p) => str.tostring(p, format.mintick)
+
+method extendTo(Trade this, int x) =>
+    this.lossBox.set_right(x)
+    this.profitBox.set_right(x)
+    this.entryLn.set_x2(x)
+    this.slLn.set_x2(x)
+    for l in this.tpLns
+        l.set_x2(x)
+    for lb in this.tags
+        lb.set_x(x + lblOffset)
+
+method finish(Trade this, Stats st, float exitPrice, string reason) =>
+    this.extendTo(bar_index)
+    float r = (exitPrice - this.entry) * this.dir / this.risk
+    st.total += 1
+    if r > 0.001
+        st.wins += 1
+    else if r < -0.001
+        st.losses += 1
+    else
+        st.be += 1
+    st.totalR += r
+    this.active := false
+    for lb in this.tags
+        lb.delete()
+    color c = r > 0.001 ? cBuy : r < -0.001 ? cSell : color.gray
+    label.new(bar_index, exitPrice, reason + "  " + (r >= 0 ? "+" : "") + str.tostring(r, "#.##") + "R",
+         style = label.style_label_left, color = c, textcolor = color.white, size = size.small)
+    r
+
+newTrade(int d, float e, float s) =>
+    float risk = math.abs(e - s)
+    array<float> tps = array.new<float>()
+    array<line>  tl  = array.new<line>()
+    array<label> tg  = array.new<label>()
+    for rr in rrs
+        float lvl = math.round_to_mintick(e + d * risk * rr)
+        tps.push(lvl)
+        tl.push(line.new(bar_index, lvl, bar_index + 1, lvl, color = cBuy, style = line.style_dotted, width = 1))
+    float far = tps.last()
+    box lb  = box.new(bar_index, math.max(e, s),   bar_index + 1, math.min(e, s),   border_width = 0, bgcolor = cLossBox)
+    box pb  = box.new(bar_index, math.max(e, far), bar_index + 1, math.min(e, far), border_width = 0, bgcolor = cProfitBox)
+    line el = line.new(bar_index, e, bar_index + 1, e, color = color.gray, width = 2)
+    line slL = line.new(bar_index, s, bar_index + 1, s, color = cSell, width = 2)
+    tg.push(label.new(bar_index + lblOffset, e, "Entry " + fmt(e), style = label.style_label_left, color = color.gray, textcolor = color.white, size = size.small))
+    tg.push(label.new(bar_index + lblOffset, s, "SL " + fmt(s), style = label.style_label_left, color = cSell, textcolor = color.white, size = size.small))
+    for i = 0 to 4
+        tg.push(label.new(bar_index + lblOffset, tps.get(i), "TP" + str.tostring(i + 1) + " (1:" + str.tostring(rrs.get(i)) + ")  " + fmt(tps.get(i)),
+             style = label.style_label_left, color = cBuy, textcolor = color.white, size = size.small))
+    Trade.new(dir = d, entry = e, sl = s, risk = risk, tps = tps, hits = 0, startBar = bar_index, active = true,
+         lossBox = lb, profitBox = pb, entryLn = el, slLn = slL, tpLns = tl, tags = tg)
+
+// ═══════════════════════ CALCULATIONS ═══════════════════════
+emaF   = ta.ema(close, fastLen)
+emaS   = ta.ema(close, slowLen)
+emaT   = ta.ema(close, trendLen)
+rsi    = ta.rsi(close, rsiLen)
+atr    = ta.atr(atrLen)
+atrAvg = ta.sma(atr, 100)
+swingLo = ta.lowest(low, swingLen)
+swingHi = ta.highest(high, swingLen)
+
+crossUp = ta.crossover(emaF, emaS)
+crossDn = ta.crossunder(emaF, emaS)
+
+// Pullback: trend chal raha hai, price fast EMA tak wapas aaya aur phir trend ki direction me strong candle
+pbUp = usePB and emaF > emaS and emaF > emaF[1] and low <= emaF and close > emaF and close > open and close[1] < open[1]
+pbDn = usePB and emaF < emaS and emaF < emaF[1] and high >= emaF and close < emaF and close < open and close[1] > open[1]
+
+trendUp  = not useTrend or close > emaT
+trendDn  = not useTrend or close < emaT
+rsiBuy   = not useRsi or (rsi > 50 and rsi < 75)
+rsiSell  = not useRsi or (rsi < 50 and rsi > 25)
+volOk    = not useVol or atr > atrAvg * 0.6
+
+longCond  = (crossUp or pbUp) and trendUp and rsiBuy and volOk
+shortCond = (crossDn or pbDn) and trendDn and rsiSell and volOk
+
+// ═══════════════════════ TRADE MANAGEMENT ═══════════════════════
+var Trade t  = na
+var Stats st = Stats.new(tpCount = array.new<int>(5, 0))
+
+// 1) Open trade: SL / TP hit check (entry candle ke baad wali candles pe)
+if not na(t) and t.active and bar_index > t.startBar
+    t.extendTo(bar_index)
+    bool slHit = t.dir == 1 ? low <= t.sl : high >= t.sl
+    if slHit
+        string why = t.hits == 0 ? "SL hit" : "SL after TP" + str.tostring(t.hits)
+        t.finish(st, t.sl, why)
+        alert(syminfo.ticker + ": " + why + " @ " + fmt(t.sl), alert.freq_once_per_bar)
+    else
+        int startHits = t.hits
+        for i = startHits to 4
+            float lvl = t.tps.get(i)
+            if (t.dir == 1 and high >= lvl) or (t.dir == -1 and low <= lvl)
+                t.hits := i + 1
+                st.tpCount.set(i, st.tpCount.get(i) + 1)
+                label.new(bar_index, lvl, "TP" + str.tostring(i + 1) + " ✓",
+                     style = t.dir == 1 ? label.style_label_down : label.style_label_up, color = cBuy, textcolor = color.white, size = size.tiny)
+                t.tpLns.get(i).set_style(line.style_solid)
+                t.tags.get(i + 2).set_text("TP" + str.tostring(i + 1) + " ✓  " + fmt(lvl))
+            else
+                break
+        if t.hits > startHits
+            alert(syminfo.ticker + ": TP" + str.tostring(t.hits) + " hit", alert.freq_once_per_bar)
+            if t.hits == 5
+                t.finish(st, t.tps.get(4), "TP5 FULL")
+            else if trailMode != "None"
+                float newSL = trailMode == "Breakeven" or t.hits == 1 ? t.entry : t.tps.get(t.hits - 2)
+                t.sl := newSL
+                t.slLn.set_y1(newSL)
+                t.slLn.set_y2(newSL)
+                t.tags.get(1).set_y(newSL)
+                t.tags.get(1).set_text("SL " + fmt(newSL))
+
+// 2) New signal (candle close hone par — repaint nahi karta)
+bool isActive = not na(t) and t.active
+buySig  = longCond  and barstate.isconfirmed and (not isActive or (t.dir == -1 and allowRev))
+sellSig = shortCond and barstate.isconfirmed and (not isActive or (t.dir == 1  and allowRev))
+
+if buySig or sellSig
+    int d = buySig ? 1 : -1
+    if isActive
+        t.finish(st, close, "Reverse")
+    float e     = close
+    float rawSL = slMode == "ATR" ? e - d * atr * atrMult : d == 1 ? swingLo - atr * 0.1 : swingHi + atr * 0.1
+    float risk  = math.min(math.max(math.abs(e - rawSL), atr * 0.5), atr * 3.0)
+    float s     = math.round_to_mintick(e - d * risk)
+    t := newTrade(d, e, s)
+    label.new(bar_index, d == 1 ? low - atr * 0.3 : high + atr * 0.3, (d == 1 ? "BUY\n" : "SELL\n") + fmt(e),
+         style = d == 1 ? label.style_label_up : label.style_label_down, color = d == 1 ? cBuy : cSell, textcolor = color.white, size = size.small)
+    string msg = (d == 1 ? "BUY " : "SELL ") + syminfo.ticker + "  Entry " + fmt(e) + "  SL " + fmt(s)
+    for i = 0 to 4
+        msg += "  TP" + str.tostring(i + 1) + " " + fmt(t.tps.get(i))
+    alert(msg, alert.freq_once_per_bar_close)
+
+// ═══════════════════════ PLOTS / ALERTS ═══════════════════════
+plot(showEma ? emaF : na, "Fast EMA",  color.new(color.aqua, 20))
+plot(showEma ? emaS : na, "Slow EMA",  color.new(color.orange, 20))
+plot(showEma ? emaT : na, "Trend EMA", color.new(color.gray, 30), 2)
+
+alertcondition(buySig,  "BUY signal",  "Scalp BUY {{ticker}} @ {{close}}")
+alertcondition(sellSig, "SELL signal", "Scalp SELL {{ticker}} @ {{close}}")
+
+// ═══════════════════════ STATS TABLE ═══════════════════════
+var table tb = table.new(position.top_right, 2, 12, bgcolor = color.new(color.black, 15), border_color = color.new(color.gray, 60), border_width = 1)
+if showTable and barstate.islast
+    int decided = st.wins + st.losses
+    float wr = decided > 0 ? st.wins * 100.0 / decided : 0.0
+    tb.cell(0, 0, "Scalp Stats (chart history)", text_color = color.white, text_size = size.small)
+    tb.merge_cells(0, 0, 1, 0)
+    tb.cell(0, 1, "Total trades", text_color = color.white, text_size = size.small)
+    tb.cell(1, 1, str.tostring(st.total), text_color = color.white, text_size = size.small)
+    tb.cell(0, 2, "Win / Loss / BE", text_color = color.white, text_size = size.small)
+    tb.cell(1, 2, str.tostring(st.wins) + " / " + str.tostring(st.losses) + " / " + str.tostring(st.be), text_color = color.white, text_size = size.small)
+    tb.cell(0, 3, "Win rate", text_color = color.white, text_size = size.small)
+    tb.cell(1, 3, str.tostring(wr, "#.#") + "%", text_color = wr >= 50 ? cBuy : cSell, text_size = size.small)
+    tb.cell(0, 4, "Total R", text_color = color.white, text_size = size.small)
+    tb.cell(1, 4, str.tostring(st.totalR, "#.##") + "R", text_color = st.totalR >= 0 ? cBuy : cSell, text_size = size.small)
+    for i = 0 to 4
+        float pct = st.total > 0 ? st.tpCount.get(i) * 100.0 / st.total : 0.0
+        tb.cell(0, 5 + i, "TP" + str.tostring(i + 1) + " hit (1:" + str.tostring(rrs.get(i)) + ")", text_color = color.white, text_size = size.small)
+        tb.cell(1, 5 + i, str.tostring(st.tpCount.get(i)) + "  (" + str.tostring(pct, "#") + "%)", text_color = color.white, text_size = size.small)
+    string now = isActive ? (t.dir == 1 ? "BUY open" : "SELL open") + " | TP hit: " + str.tostring(t.hits) : "Signal ka wait..."
+    tb.cell(0, 10, "Abhi", text_color = color.white, text_size = size.small)
+    tb.cell(1, 10, now, text_color = color.yellow, text_size = size.small)
