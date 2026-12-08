@@ -21,6 +21,25 @@
 
 Signal **candle close hone par** aata hai, isliye repaint nahi karta.
 
+## Win rate badhane wale filters (Settings → "Accuracy filters")
+| Filter | Kya karta hai |
+|---|---|
+| Higher timeframe trend | 5m chart ka trend (50 EMA) bhi same direction me ho tabhi signal |
+| Session | Sirf London + New York time (07:00–20:00 UTC) – Asia ka slow/choppy market skip |
+| ADX | Trend kamzor ho (ADX < 20) to signal nahi – sideways market me SL zyada hote hain |
+| Spike / late entry | Badi spike candle ya EMA se bahut door price ho to entry nahi |
+| Momentum confirm | BUY tabhi jab candle pichhli candle ke high ke upar close ho (SELL me low ke neeche) |
+| SL ke baad ruko | SL hit hone ke baad 5 candles koi signal nahi (choppy market se bachav) |
+
+**Mode** setting:
+* **High Accuracy** (default) – saare filters ON. Kam signals, behtar quality
+* **Balanced** – HTF trend + session + ADX
+* **More Signals** – koi extra filter nahi (pehle jaisa)
+* **Custom** – har filter ka switch khud chuno
+
+Teeno modes ko ek-ek karke chart pe lagao aur stats table me **Win rate** aur **Total R** compare karo –
+jo mode aapke chart pe sabse achha ho wahi rakho.
+
 ## TradingView me kaise lagayein
 1. TradingView kholo → koi bhi chart (jaise `XAUUSD` ya `OANDA:XAUUSD`) → timeframe **1m**.
 2. Neeche **Pine Editor** tab kholo.
